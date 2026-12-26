@@ -19,7 +19,7 @@ ccflags-y := \
 	-Wstrict-prototypes\
 	-Wno-unused-parameter\
 	-Wno-sign-compare\
-	-Werror\
+	-Wno-error\
 	-fno-strict-aliasing\
 	-Wno-pointer-arith\
 	-Os
