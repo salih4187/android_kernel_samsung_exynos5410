@@ -842,6 +842,12 @@ void __percpu *__alloc_percpu(size_t size, size_t align)
 }
 EXPORT_SYMBOL_GPL(__alloc_percpu);
 
+void __percpu *__alloc_percpu_gfp(size_t size, size_t align, gfp_t gfp)
+{
+	return pcpu_alloc(size, align, false);
+}
+EXPORT_SYMBOL_GPL(__alloc_percpu_gfp);
+
 /**
  * __alloc_reserved_percpu - allocate reserved percpu area
  * @size: size of area to allocate in bytes

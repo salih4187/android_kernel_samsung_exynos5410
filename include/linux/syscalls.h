@@ -45,6 +45,7 @@ struct shmid_ds;
 struct sockaddr;
 struct stat;
 struct statx;
+union bpf_attr;
 struct stat64;
 struct statfs;
 struct statfs64;
@@ -770,6 +771,7 @@ asmlinkage long sys_renameat(int olddfd, const char __user * oldname,
 asmlinkage long sys_renameat2(int olddfd, const char __user *oldname,
 			      int newdfd, const char __user *newname,
 			      unsigned int flags);
+asmlinkage long sys_bpf(int cmd, union bpf_attr *attr, unsigned int size);
 asmlinkage long sys_statx(int dfd, const char __user *path, unsigned flags,
 			  unsigned mask, struct statx __user *buffer);
 asmlinkage long sys_futimesat(int dfd, const char __user *filename,

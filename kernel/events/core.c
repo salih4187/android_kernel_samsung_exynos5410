@@ -4212,7 +4212,7 @@ void perf_prepare_sample(struct perf_event_header *header,
 	if (sample_type & PERF_SAMPLE_CALLCHAIN) {
 		int size = 1;
 
-		data->callchain = perf_callchain(regs);
+		data->callchain = perf_callchain(event, regs);
 
 		if (data->callchain)
 			size += data->callchain->nr;
@@ -7450,3 +7450,34 @@ struct cgroup_subsys perf_subsys = {
 	.attach		= perf_cgroup_attach,
 };
 #endif /* CONFIG_CGROUP_PERF */
+
+#ifdef CONFIG_BPF_SYSCALL
+struct file *perf_event_get(unsigned int fd)
+{
+	struct file *file = fget_raw(fd);
+	if (!file)
+		return ERR_PTR(-EBADF);
+	if (file->f_op != &perf_fops) {
+		fput(file);
+		return ERR_PTR(-EBADF);
+	}
+	return file;
+}
+
+int perf_event_read_local(struct perf_event *event, u64 *value)
+{
+	unsigned long flags;
+	int ret = 0;
+	local_irq_save(flags);
+	if (event->attr.inherit) {
+		ret = -EOPNOTSUPP;
+		goto out;
+	}
+	if (event->oncpu == smp_processor_id())
+		event->pmu->read(event);
+	*value = local64_read(&event->count);
+out:
+	local_irq_restore(flags);
+	return ret;
+}
+#endif

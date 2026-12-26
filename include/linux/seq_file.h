@@ -16,6 +16,7 @@ struct dentry;
 
 struct seq_file {
 	char *buf;
+	struct file *file;
 	size_t size;
 	size_t from;
 	size_t count;

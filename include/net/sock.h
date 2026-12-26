@@ -60,6 +60,7 @@
 #include <linux/sched.h>
 
 #include <linux/filter.h>
+#include <net/tcp_states.h>
 #include <linux/rculist_nulls.h>
 #include <linux/poll.h>
 
@@ -124,6 +125,7 @@ typedef struct {
 struct sock;
 struct proto;
 struct net;
+struct bpf_sk_storage;
 
 /**
  *	struct sock_common - minimal network layer representation of sockets
@@ -158,6 +160,7 @@ struct sock_common {
 		unsigned int	skc_hash;
 		__u16		skc_u16hashes[2];
 	};
+	atomic64_t		skc_cookie;
 	unsigned short		skc_family;
 	volatile unsigned char	skc_state;
 	unsigned char		skc_reuse;
@@ -275,6 +278,7 @@ struct sock {
 #define sk_dontcopy_begin	__sk_common.skc_dontcopy_begin
 #define sk_dontcopy_end		__sk_common.skc_dontcopy_end
 #define sk_hash			__sk_common.skc_hash
+#define sk_cookie		__sk_common.skc_cookie
 #define sk_family		__sk_common.skc_family
 #define sk_state		__sk_common.skc_state
 #define sk_reuse		__sk_common.skc_reuse
@@ -323,6 +327,18 @@ struct sock {
 	atomic_t		sk_omem_alloc;
 	int			sk_sndbuf;
 	struct sk_buff_head	sk_write_queue;
+	unsigned int		__sk_flags_offset[0];
+#ifdef __BIG_ENDIAN_BITFIELD
+#define SK_FL_PROTO_SHIFT  16
+#define SK_FL_PROTO_MASK   0x00ff0000
+#define SK_FL_TYPE_SHIFT   0
+#define SK_FL_TYPE_MASK    0x0000ffff
+#else
+#define SK_FL_PROTO_SHIFT  8
+#define SK_FL_PROTO_MASK   0x0000ff00
+#define SK_FL_TYPE_SHIFT   16
+#define SK_FL_TYPE_MASK    0xffff0000
+#endif
 	kmemcheck_bitfield_begin(flags);
 	unsigned int		sk_shutdown  : 2,
 				sk_no_check  : 2,
@@ -369,7 +385,9 @@ struct sock {
 	void			*sk_security;
 #endif
 	__u32			sk_mark;
+	kuid_t			sk_uid;
 	u32			sk_classid;
+	struct cgroup		*skcg;
 	struct cg_proto		*sk_cgrp;
 	uid_t			knox_uid;
 	pid_t			knox_pid;
@@ -380,6 +398,9 @@ struct sock {
   	int			(*sk_backlog_rcv)(struct sock *sk,
 						  struct sk_buff *skb);  
 	void                    (*sk_destruct)(struct sock *sk);
+#ifdef CONFIG_BPF_SYSCALL
+	struct bpf_sk_storage __rcu	*sk_bpf_storage;
+#endif
 };
 
 static inline int sk_peek_offset(struct sock *sk, int flags)
@@ -623,6 +644,7 @@ enum sock_flags {
 	SOCK_RXQ_OVFL,
 	SOCK_ZEROCOPY, /* buffers from userspace */
 	SOCK_WIFI_STATUS, /* push wifi status to userspace */
+	SOCK_FILTER_LOCKED, /* Filter cannot be changed anymore */
 	SOCK_NOFCS, /* Tell NIC not to do the Ethernet FCS.
 		     * Will use last 4 bytes of packet sent from
 		     * user-space instead.
@@ -815,6 +837,9 @@ static inline void sk_prot_clear_nulls(struct sock *sk, int size)
 struct proto {
 	void			(*close)(struct sock *sk, 
 					long timeout);
+	int			(*pre_connect)(struct sock *sk,
+					struct sockaddr *uaddr,
+					int addr_len);
 	int			(*connect)(struct sock *sk,
 				        struct sockaddr *uaddr, 
 					int addr_len);
@@ -989,6 +1014,20 @@ static inline struct cg_proto *parent_cg_proto(struct proto *proto,
 }
 #endif
 
+
+static inline int sk_under_cgroup_hierarchy(struct sock *sk,
+					    struct cgroup *ancestor)
+{
+#ifdef CONFIG_CGROUPS
+	struct cgroup *cgrp = sk ? sk->skcg : NULL;
+	while (cgrp) {
+		if (cgrp == ancestor)
+			return 1;
+		cgrp = cgrp->parent;
+	}
+#endif
+	return 0;
+}
 
 static inline bool sk_has_memory_pressure(const struct sock *sk)
 {
@@ -1499,7 +1538,6 @@ extern void sk_common_release(struct sock *sk);
 /* Initialise core socket variables */
 extern void sock_init_data(struct socket *sock, struct sock *sk);
 
-extern void sk_filter_release_rcu(struct rcu_head *rcu);
 
 /**
  *	sk_filter_release - release a socket filter
@@ -1508,25 +1546,9 @@ extern void sk_filter_release_rcu(struct rcu_head *rcu);
  *	Remove a filter from a socket and release its resources.
  */
 
-static inline void sk_filter_release(struct sk_filter *fp)
-{
-	if (atomic_dec_and_test(&fp->refcnt))
-		call_rcu(&fp->rcu, sk_filter_release_rcu);
-}
 
-static inline void sk_filter_uncharge(struct sock *sk, struct sk_filter *fp)
-{
-	unsigned int size = sk_filter_len(fp);
 
-	atomic_sub(size, &sk->sk_omem_alloc);
-	sk_filter_release(fp);
-}
 
-static inline void sk_filter_charge(struct sock *sk, struct sk_filter *fp)
-{
-	atomic_inc(&fp->refcnt);
-	atomic_add(sk_filter_len(fp), &sk->sk_omem_alloc);
-}
 
 /*
  * Socket reference counting postulates.
@@ -1616,6 +1638,14 @@ static inline void sock_graft(struct sock *sk, struct socket *parent)
 }
 
 extern int sock_i_uid(struct sock *sk);
+static inline kuid_t sock_net_uid(const struct net *net, const struct sock *sk)
+{
+	return sk ? sk->sk_uid : make_kuid(net->user_ns, 0);
+}
+static inline bool sk_fullsock(const struct sock *sk)
+{
+	return (1 << sk->sk_state) & ~(TCPF_TIME_WAIT);
+}
 extern unsigned long sock_i_ino(struct sock *sk);
 
 static inline struct dst_entry *

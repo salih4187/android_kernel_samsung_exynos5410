@@ -692,6 +692,12 @@ static inline void ftrace_dump(enum ftrace_dump_mode oops_dump_mode) { }
  * @member:	the name of the member within the struct.
  *
  */
+#define u64_to_user_ptr(x) ( \
+{ \
+	typeof(x) __tmp = (x); \
+	(void __user *)(uintptr_t)__tmp; \
+})
+
 #define container_of(ptr, type, member) ({			\
 	const typeof( ((type *)0)->member ) *__mptr = (ptr);	\
 	(type *)( (char *)__mptr - offsetof(type,member) );})

@@ -30,6 +30,11 @@ struct hlist_nulls_node {
  * @ptr: ptr to be tested
  *
  */
+#define hlist_nulls_entry_safe(ptr, type, member) \
+	({ typeof(ptr) ____ptr = (ptr); \
+	   !is_a_nulls(____ptr) ? hlist_nulls_entry(____ptr, type, member) : NULL; \
+	})
+
 static inline int is_a_nulls(const struct hlist_nulls_node *ptr)
 {
 	return ((unsigned long)ptr & 1);

@@ -84,6 +84,7 @@ void prandom_reseed_late(void);
  * These macros are preserved for backward compatibility and should be
  * removed as soon as a transition is finished.
  */
+void prandom_seed_full_state(struct rnd_state __percpu *pcpu_state);
 #define random32() prandom_u32()
 #define srandom32(seed) prandom_seed(seed)
 

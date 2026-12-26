@@ -16,6 +16,7 @@
 #include <linux/prio_heap.h>
 #include <linux/rwsem.h>
 #include <linux/idr.h>
+#include <linux/bpf-cgroup.h>
 
 #ifdef CONFIG_CGROUPS
 
@@ -202,6 +203,9 @@ struct cgroup {
 	/* List of events which userspace want to receive */
 	struct list_head event_list;
 	spinlock_t event_list_lock;
+
+	/* used to store eBPF programs */
+	struct cgroup_bpf bpf;
 };
 
 /*
@@ -568,6 +572,11 @@ static inline struct cgroup* task_cgroup(struct task_struct *task,
 }
 
 /* A cgroup_iter should be treated as an opaque object */
+struct cgroup *cgroup_next_descendant_pre(struct cgroup *pos, struct cgroup *cgroup);
+#define cgroup_for_each_descendant_pre(pos, cgroup) \
+	for ((pos) = cgroup_next_descendant_pre(NULL, (cgroup)); (pos); \
+	     (pos) = cgroup_next_descendant_pre((pos), (cgroup)))
+
 struct cgroup_iter {
 	struct list_head *cg_link;
 	struct list_head *task;
@@ -635,6 +644,11 @@ unsigned short css_id(struct cgroup_subsys_state *css);
 unsigned short css_depth(struct cgroup_subsys_state *css);
 struct cgroup_subsys_state *cgroup_css_from_dir(struct file *f, int id);
 
+void cgroup_sk_alloc(struct cgroup **skcg);
+void cgroup_sk_clone(struct cgroup *skcg);
+void cgroup_sk_free(struct cgroup *skcg);
+struct cgroup *cgroup_get_from_fd(int fd);
+
 #else /* !CONFIG_CGROUPS */
 
 static inline int cgroup_init_early(void) { return 0; }
@@ -659,6 +673,9 @@ static inline int cgroup_attach_task_all(struct task_struct *from,
 	return 0;
 }
 
+static inline void cgroup_sk_alloc(struct cgroup **skcg) {}
+static inline void cgroup_sk_clone(struct cgroup *skcg) {}
+static inline void cgroup_sk_free(struct cgroup *skcg) {}
 #endif /* !CONFIG_CGROUPS */
 
 #endif /* _LINUX_CGROUP_H */

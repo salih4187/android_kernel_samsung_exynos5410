@@ -1235,6 +1235,14 @@ ktime_t ktime_get_boottime(void)
 }
 EXPORT_SYMBOL_GPL(ktime_get_boottime);
 
+u64 notrace ktime_get_boot_fast_ns(void)
+{
+	struct timekeeper *tk = &timekeeper;
+	u64 mono = ktime_to_ns(timespec_to_ktime(tk->xtime)) + ktime_to_ns(timespec_to_ktime(tk->wall_to_monotonic));
+	return mono + ktime_to_ns(tk->offs_boot);
+}
+EXPORT_SYMBOL_GPL(ktime_get_boot_fast_ns);
+
 /**
  * monotonic_to_bootbased - Convert the monotonic time to boot based.
  * @ts:		pointer to the timespec to be converted
